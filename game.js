@@ -15,6 +15,7 @@ let moves = 25;
 let level = 1;
 let selected = null;
 let busy = false;
+let activeGesture = null;
 let soundOn = true;
 let collected = { berry: 0, sun: 0 };
 
@@ -39,7 +40,7 @@ function createBoard() {
   if (!hasPossibleMove()) createBoard();
 }
 
-function render() {
+function render(animation = {}) {
   boardElement.innerHTML = "";
   for (let row = 0; row < SIZE; row++) {
     for (let col = 0; col < SIZE; col++) {
@@ -49,11 +50,20 @@ function render() {
       tile.dataset.col = col;
       tile.setAttribute("aria-label", `${board[row][col]} candy`);
       if (selected?.row === row && selected?.col === col) tile.classList.add("selected");
+      if (animation.invalid?.some(([r, c]) => r === row && c === col)) tile.classList.add("invalid");
+      if (animation.clearing?.some(([r, c]) => r === row && c === col)) tile.classList.add("clearing");
+      if (animation.refilled?.some(([r, c]) => r === row && c === col)) tile.classList.add("refilled");
+
+      const swapFrom = animation.swapping?.find(swap => swap.row === row && swap.col === col);
+      if (swapFrom) {
+        tile.classList.add("swapping");
+        tile.style.setProperty("--from-x", `${swapFrom.dc * 100}%`);
+        tile.style.setProperty("--from-y", `${swapFrom.dr * 100}%`);
+      }
+
       const candy = document.createElement("span");
       candy.className = `candy candy-${board[row][col]}`;
       tile.appendChild(candy);
-      tile.addEventListener("pointerdown", pointerDown);
-      tile.addEventListener("pointerup", pointerUp);
       boardElement.appendChild(tile);
     }
   }
@@ -64,33 +74,86 @@ function render() {
   updateGoals();
 }
 
-let pointerStart = null;
-
-function pointerDown(event) {
-  if (busy) return;
-  pointerStart = { x: event.clientX, y: event.clientY };
-  event.currentTarget.setPointerCapture(event.pointerId);
+function clearGestureVisuals() {
+  boardElement.querySelectorAll(".dragging, .drag-target").forEach(tile => {
+    tile.classList.remove("dragging", "drag-target");
+    tile.style.removeProperty("--drag-x");
+    tile.style.removeProperty("--drag-y");
+  });
 }
 
-function pointerUp(event) {
-  if (busy || !pointerStart) return;
-  const tile = event.currentTarget;
-  const row = Number(tile.dataset.row);
-  const col = Number(tile.dataset.col);
-  const dx = event.clientX - pointerStart.x;
-  const dy = event.clientY - pointerStart.y;
-  pointerStart = null;
+function swipeThreshold() {
+  const cellSize = boardElement.getBoundingClientRect().width / SIZE;
+  return Math.max(12, Math.min(26, cellSize * 0.18));
+}
 
-  if (Math.max(Math.abs(dx), Math.abs(dy)) > 18) {
-    const targetRow = row + (Math.abs(dy) > Math.abs(dx) ? (dy > 0 ? 1 : -1) : 0);
-    const targetCol = col + (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : -1) : 0);
-    if (targetRow >= 0 && targetRow < SIZE && targetCol >= 0 && targetCol < SIZE) {
-      attemptSwap(row, col, targetRow, targetCol);
-    }
-  } else {
-    handleTap(row, col);
+function directionForGesture(dx, dy) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < swipeThreshold()) return null;
+  if (Math.abs(dx) >= Math.abs(dy)) return { dr: 0, dc: dx > 0 ? 1 : -1 };
+  return { dr: dy > 0 ? 1 : -1, dc: 0 };
+}
+
+function beginGesture(event) {
+  if (busy || activeGesture || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+  const tile = event.target.closest(".tile");
+  if (!tile || !boardElement.contains(tile)) return;
+
+  event.preventDefault();
+  activeGesture = {
+    pointerId: event.pointerId,
+    row: Number(tile.dataset.row),
+    col: Number(tile.dataset.col),
+    startX: event.clientX,
+    startY: event.clientY,
+    tile,
+  };
+  boardElement.setPointerCapture(event.pointerId);
+}
+
+function moveGesture(event) {
+  const gesture = activeGesture;
+  if (!gesture || event.pointerId !== gesture.pointerId || busy) return;
+
+  const dx = event.clientX - gesture.startX;
+  const dy = event.clientY - gesture.startY;
+  const direction = directionForGesture(dx, dy);
+  if (!direction) return;
+
+  event.preventDefault();
+  const targetRow = gesture.row + direction.dr;
+  const targetCol = gesture.col + direction.dc;
+
+  if (targetRow < 0 || targetRow >= SIZE || targetCol < 0 || targetCol >= SIZE) {
+    activeGesture = null;
+    clearGestureVisuals();
+    showToast("EDGE OF BOARD");
+    return;
   }
+
+  activeGesture = null;
+  clearGestureVisuals();
+  attemptSwap(gesture.row, gesture.col, targetRow, targetCol);
 }
+
+function finishGesture(event) {
+  const gesture = activeGesture;
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  activeGesture = null;
+  clearGestureVisuals();
+  if (!busy) handleTap(gesture.row, gesture.col);
+}
+
+function cancelGesture(event) {
+  if (!activeGesture || event.pointerId !== activeGesture.pointerId) return;
+  activeGesture = null;
+  clearGestureVisuals();
+}
+
+boardElement.addEventListener("pointerdown", beginGesture);
+boardElement.addEventListener("pointermove", moveGesture);
+boardElement.addEventListener("pointerup", finishGesture);
+boardElement.addEventListener("pointercancel", cancelGesture);
+boardElement.addEventListener("lostpointercapture", cancelGesture);
 
 function handleTap(row, col) {
   if (!selected) {
@@ -114,18 +177,36 @@ function handleTap(row, col) {
 }
 
 async function attemptSwap(row1, col1, row2, col2) {
+  if (busy) return;
   busy = true;
+  const dr = row2 - row1;
+  const dc = col2 - col1;
   [board[row1][col1], board[row2][col2]] = [board[row2][col2], board[row1][col1]];
-  render();
-  await wait(160);
+  render({
+    swapping: [
+      { row: row1, col: col1, dr, dc },
+      { row: row2, col: col2, dr: -dr, dc: -dc },
+    ],
+  });
+  await wait(190);
 
-  let matches = findMatches();
+  const matches = findMatches();
   if (!matches.length) {
     [board[row1][col1], board[row2][col2]] = [board[row2][col2], board[row1][col1]];
-    render();
-    const oldTile = boardElement.children[row1 * SIZE + col1];
-    oldTile?.classList.add("invalid");
+    render({
+      swapping: [
+        { row: row1, col: col1, dr, dc },
+        { row: row2, col: col2, dr: -dr, dc: -dc },
+      ],
+      invalid: [[row1, col1], [row2, col2]],
+    });
     showToast("TRY ANOTHER");
+    await wait(250);
+    boardElement.querySelectorAll(".swapping, .invalid").forEach(tile => {
+      tile.classList.remove("swapping", "invalid");
+      tile.style.removeProperty("--from-x");
+      tile.style.removeProperty("--from-y");
+    });
     busy = false;
     return;
   }
@@ -174,16 +255,14 @@ async function resolveMatches() {
       if (board[row][col] === "berry" || board[row][col] === "sun") {
         collected[board[row][col]]++;
       }
-      const tile = boardElement.children[row * SIZE + col];
-      tile?.classList.add("clearing");
     }
     score += matches.length * 60 * combo;
-    render();
+    render({ clearing: matches });
     await wait(230);
 
     for (const [row, col] of matches) board[row][col] = null;
-    collapseBoard();
-    render();
+    const refilled = collapseBoard();
+    render({ refilled });
     await wait(220);
   }
 
@@ -197,15 +276,19 @@ async function resolveMatches() {
 }
 
 function collapseBoard() {
+  const refilled = [];
   for (let col = 0; col < SIZE; col++) {
     const existing = [];
     for (let row = SIZE - 1; row >= 0; row--) {
       if (board[row][col]) existing.push(board[row][col]);
     }
     for (let row = SIZE - 1; row >= 0; row--) {
-      board[row][col] = existing[SIZE - 1 - row] || randomCandy();
+      const existingCandy = existing[SIZE - 1 - row];
+      board[row][col] = existingCandy || randomCandy();
+      if (!existingCandy) refilled.push([row, col]);
     }
   }
+  return refilled;
 }
 
 function hasPossibleMove() {

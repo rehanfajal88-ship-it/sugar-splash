@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#7b47c9" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>Sugar Splash</title>
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <button class="icon-button" id="menuButton" aria-label="Restart level">↻</button>
+        <div class="brand">
+          <span class="brand-candy"></span>
+          <span>SUGAR<br><strong>SPLASH</strong></span>
+        </div>
+        <button class="icon-button" id="soundButton" aria-label="Toggle sound">♪</button>
+      </header>
+
+      <section class="stats" aria-label="Game status">
+        <div class="stat">
+          <span class="stat-label">LEVEL</span>
+          <strong id="level">1</strong>
+        </div>
+        <div class="stat score-stat">
+          <span class="stat-label">SCORE</span>
+          <strong id="score">0</strong>
+          <div class="progress"><div id="scoreProgress"></div></div>
+        </div>
+        <div class="stat">
+          <span class="stat-label">MOVES</span>
+          <strong id="moves">25</strong>
+        </div>
+      </section>
+
+      <section class="board-wrap">
+        <div class="board" id="board" aria-label="Match-3 game board"></div>
+        <div class="toast" id="toast"></div>
+      </section>
+
+      <footer class="goalbar">
+        <span class="goal-title">COLLECT</span>
+        <div class="goal">
+          <span class="mini-candy candy-berry"></span>
+          <strong id="goalBlue">12</strong>
+        </div>
+        <div class="goal">
+          <span class="mini-candy candy-sun"></span>
+          <strong id="goalYellow">12</strong>
+        </div>
+      </footer>
+    </main>
+
+    <div class="overlay" id="overlay" hidden>
+      <div class="modal">
+        <div class="modal-stars" id="modalStars">★ ★ ★</div>
+        <h1 id="modalTitle">Sugar Sweet!</h1>
+        <p id="modalText">Level complete</p>
+        <button id="nextButton" class="play-button">NEXT LEVEL</button>
+      </div>
+    </div>
+
+    <script src="game.js"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "appId": "com.sugarsplash.game",
+  "appName": "Sugar Splash",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}
